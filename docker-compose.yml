@@ -1,0 +1,97 @@
+version: "3.9"
+
+x-common: &common
+  restart: unless-stopped
+  networks:
+    - pharmacy-net
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # ─── Infrastructure ───────────────────────────────────────────────
+  postgres:
+    <<: *common
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: pharmacy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ph@rmacy$ecret}
+      POSTGRES_DB: pharmacy_platform
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pharmacy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    <<: *common
+    image: redis:7-alpine
+    command: redis-server --requirepass ${REDIS_PASSWORD:-r3dis$ecret} --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+
+  rabbitmq:
+    <<: *common
+    image: rabbitmq:3.12-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: pharmacy
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rmq$ecret}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+ 
+
+  # ─── Microservices ─────────────────────────────────────────────────
+   
+  # ─── Observability ──────────────────────────────────────────────────
+  prometheus:
+    <<: *common
+    image: prom/prometheus:latest
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
+  mailhog:
+    <<: *common
+    image: mailhog/mailhog
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+volumes:
+  pgdata:
+  redisdata:
+  rabbitmqdata:
+  grafanadata:
+
+networks:
+  pharmacy-net:
+    driver: bridge
